@@ -9,10 +9,10 @@ Container-first:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-
-import pytest
+from typing import Any
 
 from crystalium.config import Config
 from crystalium.schemas import Scope
@@ -66,3 +66,40 @@ def test_on_excludes_deprecated_and_superseded(tmp_path: Path) -> None:
     assert keep in got
     assert dep not in got                          # deprecated excluded
     assert sup not in got                          # superseded excluded
+
+
+def test_live_execution_ttl_in_recall_and_graph_export(
+    tmp_path: Path, sample_crystal: Callable[..., dict[str, Any]]
+) -> None:
+    _, aetheryte, _, _, _, execution, _, _, relational = _build(tmp_path, active_only=True)
+    scope = {"project": "rao-True"}
+    checkpoint = execution.checkpoint({"scope": scope, "summary": "falcon plan checkpoint"}, Tier.T1)
+    revision = execution.replan(
+        {"scope": scope, "summary": "falcon plan revision", "supersedes_id": checkpoint["id"]},
+        Tier.T1,
+    )
+    assert revision["supersedes"] == checkpoint["id"]
+
+    now = datetime.now(timezone.utc)
+    future = (now + timedelta(days=1)).isoformat()
+    fixtures = [
+        ("expired", "execution", (now - timedelta(days=1)).isoformat(), None),
+        ("invalid", "execution", "9999-02-30T00:00:00+00:00", None),
+        ("missing-timezone", "execution", "9999-02-28T00:00:00", None),
+        ("superseded-with-future-ttl", "execution", future, revision["id"]),
+        ("semantic-with-end-time", "semantic", future, None),
+    ]
+    for crystal_id, layer, expires_at, superseded_by in fixtures:
+        record = sample_crystal(layer=layer, crystal_id=crystal_id, summary="falcon plan fixture")
+        record["scope"] = scope
+        record["temporal"].update(t_valid_to=expires_at, superseded_by=superseded_by)
+        relational.insert_crystal(record)
+
+    recalled = aetheryte.recall(Scope(**scope), "falcon plan", 10, None, Tier.T1)
+    assert [record.id for record in recalled.records] == [revision["id"]]
+    exported = relational.list_for_export(scope["project"])
+    assert [record["id"] for record in exported] == [revision["id"]]
+    assert relational.count_for_export(scope["project"]) == len(exported)
+    history = relational.list_for_export(scope["project"], include_superseded=True)
+    assert {checkpoint["id"], revision["id"]} <= {record["id"] for record in history}
+    assert relational.count_for_export(scope["project"], include_superseded=True) == len(history)

@@ -72,11 +72,10 @@ def cli() -> None:
     help="Path to crystalium.yaml (default: crystalium.yaml in cwd or env vars).",
 )
 def serve(config_path: Optional[Path]) -> None:
-    """Start the CRYSTALIUM MCP server over stdio (D2: stdio-only in v0.1)."""
+    """Start the CRYSTALIUM MCP server over stdio or Streamable HTTP."""
     import asyncio
 
     from crystalium.config import Config
-    from crystalium.server import run_stdio
 
     if config_path and config_path.exists():
         config = Config.from_yaml(config_path)
@@ -85,6 +84,12 @@ def serve(config_path: Optional[Path]) -> None:
 
     transport = (config.transport or "stdio").lower()
     if transport == "stdio":
+        import structlog
+
+        # Server imports can log before the stdio transport starts.
+        structlog.configure(logger_factory=structlog.PrintLoggerFactory(file=sys.stderr))
+        from crystalium.server import run_stdio
+
         asyncio.run(run_stdio(config))
     elif transport in ("http", "streamable-http", "streamable_http"):
         from crystalium.server import run_http

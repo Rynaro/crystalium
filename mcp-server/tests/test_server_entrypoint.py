@@ -155,8 +155,7 @@ class _ServerProcess:
         self.proc.stdin.flush()
 
     def read_response(self, want_id: int, timeout_s: float) -> Optional[dict]:
-        """Read lines until the response with id == want_id arrives (skipping
-        notifications/log lines), bounded by *timeout_s* total."""
+        """Read JSON-RPC messages until the requested response arrives or times out."""
         deadline = time.monotonic() + timeout_s
         while True:
             remaining = deadline - time.monotonic()
@@ -168,13 +167,13 @@ class _ServerProcess:
                 return None
             if line is None:  # EOF — the process closed stdout.
                 return None
-            line = line.strip()
-            if not line.startswith("{"):
-                continue
             try:
                 msg = json.loads(line)
-            except Exception:
-                continue
+            except json.JSONDecodeError:
+                pytest.fail(f"Non-JSON line on MCP stdout: {line.rstrip()!r}")
+            assert isinstance(msg, dict) and msg.get("jsonrpc") == "2.0", (
+                f"Non-JSON-RPC message on MCP stdout: {msg!r}"
+            )
             if msg.get("id") == want_id:
                 return msg
 
@@ -197,6 +196,8 @@ class _ServerProcess:
             except Exception:
                 pass
             return self.proc.returncode if self.proc.returncode is not None else -1
+        finally:
+            self._err_thread.join(timeout=1)
 
 
 @pytest.fixture
@@ -278,3 +279,5 @@ def test_serve_stdio_handshake(server_data_dir: Path) -> None:
         f"server did not exit cleanly after stdin close (exit={exit_code}) -- "
         f"server stderr:\n{srv.stderr_text()}"
     )
+    stderr = srv.stderr_text()
+    assert "server_starting" in stderr, f"startup log was missing from stderr: {stderr!r}"
