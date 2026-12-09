@@ -10,6 +10,13 @@ live-solver evidence.
 
 ## [Unreleased]
 
+## [2.5.1] — 2026-12-08
+
+### Fixed
+- Keep MCP startup logs on stderr so stdio clients receive clean JSON-RPC on stdout.
+- Include active execution checkpoints and replans with unexpired TTLs in active-only
+  recall and default graph exports. Expired, invalid, and superseded records stay excluded.
+
 ## [2.5.0] — 2026-10-19
 
 ### Fixed

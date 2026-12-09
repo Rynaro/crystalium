@@ -42,6 +42,17 @@ MAX_EXPORT_NODES: int = 10_000
 #: SQL); this whitelist just rejects unsupported callers early.
 _SCOPE_KEY_PATHS: dict[str, str] = {"plan": "$.plan", "project": "$.project"}
 
+_EXPORT_CURRENT_TEMPORAL_SQL = """
+    (json_extract(temporal, '$.superseded_by') IS NULL
+     OR json_extract(temporal, '$.superseded_by') = '')
+    AND
+    (json_extract(temporal, '$.t_valid_to') IS NULL
+     OR (layer != 'execution' AND json_extract(temporal, '$.t_valid_to') = '')
+     OR (layer = 'execution' AND execution_expiry_is_future(
+         json_extract(temporal, '$.t_valid_to')
+     )))
+"""
+
 # ---------------------------------------------------------------------------
 # DDL
 # ---------------------------------------------------------------------------
@@ -184,6 +195,17 @@ CREATE TABLE IF NOT EXISTS conflicts (
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def execution_expiry_is_future(value: object, as_of: datetime) -> bool:
+    """Check the execution TTL against the read time, excluding invalid timestamps."""
+    if not isinstance(value, str):
+        return False
+    try:
+        expires_at = datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return expires_at.tzinfo is not None and expires_at > as_of
 
 
 _FTS5_TOKEN = re.compile(r"\w+", re.UNICODE)
@@ -892,6 +914,17 @@ class RelationalStore:
     # Graph export enumerators (GAP-2, W-GE1)
     # ------------------------------------------------------------------
 
+    def _connect_for_export(self) -> sqlite3.Connection:
+        conn = self._connect()
+        as_of = datetime.now(timezone.utc)
+        conn.create_function(
+            "execution_expiry_is_future",
+            1,
+            lambda value: execution_expiry_is_future(value, as_of),
+            deterministic=True,
+        )
+        return conn
+
     def list_for_export(
         self,
         project: str,
@@ -926,16 +959,8 @@ class RelationalStore:
         if not include_quarantined:
             conditions.append("validation_state != 'quarantined'")
 
-        # §5.3 default filter: exclude superseded unless include_superseded
         if not include_superseded:
-            conditions.append(
-                "(json_extract(temporal, '$.superseded_by') IS NULL "
-                "OR json_extract(temporal, '$.superseded_by') = '')"
-            )
-            conditions.append(
-                "(json_extract(temporal, '$.t_valid_to') IS NULL "
-                "OR json_extract(temporal, '$.t_valid_to') = '')"
-            )
+            conditions.append(_EXPORT_CURRENT_TEMPORAL_SQL)
 
         # Visibility predicate: crystal's agent_class_visibility IS NULL = visible to all
         if agent_class_visibility is not None:
@@ -960,7 +985,7 @@ class RelationalStore:
             f"ORDER BY created_at DESC, id ASC "
             f"LIMIT ? OFFSET ?"
         )
-        with self._connect() as conn:
+        with self._connect_for_export() as conn:
             rows = conn.execute(sql, tuple(params)).fetchall()
         return [self._row_to_dict(r) for r in rows]
 
@@ -991,14 +1016,7 @@ class RelationalStore:
             conditions.append("validation_state != 'quarantined'")
 
         if not include_superseded:
-            conditions.append(
-                "(json_extract(temporal, '$.superseded_by') IS NULL "
-                "OR json_extract(temporal, '$.superseded_by') = '')"
-            )
-            conditions.append(
-                "(json_extract(temporal, '$.t_valid_to') IS NULL "
-                "OR json_extract(temporal, '$.t_valid_to') = '')"
-            )
+            conditions.append(_EXPORT_CURRENT_TEMPORAL_SQL)
 
         if agent_class_visibility is not None:
             conditions.append(
@@ -1016,7 +1034,7 @@ class RelationalStore:
 
         where_sql = " AND ".join(conditions)
         sql = f"SELECT count(*) FROM crystals WHERE {where_sql}"
-        with self._connect() as conn:
+        with self._connect_for_export() as conn:
             row = conn.execute(sql, tuple(params)).fetchone()
         return int(row[0]) if row else 0
 

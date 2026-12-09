@@ -31,6 +31,7 @@ from crystalium.enforcement import Enforcement
 from crystalium.aetheryte.redact import Redactor
 from crystalium.fix_span import render_fix_span
 from crystalium.schemas import Budget, RecallResult, SlotBreakdown, CrystalSummary, Scope
+from crystalium.storage.relational import execution_expiry_is_future
 from crystalium.trust import Tier
 
 if TYPE_CHECKING:
@@ -599,27 +600,37 @@ class Aetheryte:
 
             # W6 defense (recall_active_only): drop deprecated/superseded/expired
             # crystals so a rejected (deprecated) or superseded fact cannot resurface.
-            # Active := status == "active" AND temporal.t_valid_to is unset. Off ->
-            # always True (byte-identical to W5). Defined here — moved up again by
+            # An execution record can be active until its TTL, if not superseded.
+            # Off -> always True (byte-identical to W5). Defined here — moved up again by
             # crystalium#44 (fence-amend ALLOW) from its v1.10.0 position just
             # after the fetch-shape branches below — so BOTH the #44 top-up's
             # per-fetch dirtiness check (below) and crystalium#38's DP-9(b)
             # sparse-weight numerator (further down) reuse the SAME predicate the
             # response applies — population parity by construction, never a
             # second divergent definition (fence-amend breach condition 4).
+            validity_as_of = datetime.now(timezone.utc)
+
             def _is_active(crystal: dict[str, Any]) -> bool:
                 if not self.recall_active_only:
                     return True
                 if crystal.get("status", "active") != "active":
                     return False
+                is_execution = crystal.get("layer") == "execution"
                 temporal = crystal.get("temporal") or {}
                 if isinstance(temporal, str):
                     import json
                     try:
                         temporal = json.loads(temporal)
-                    except Exception:
-                        temporal = {}
-                return temporal.get("t_valid_to") is None
+                    except ValueError:
+                        return not is_execution
+                if not isinstance(temporal, dict):
+                    return False
+                expires_at = temporal.get("t_valid_to")
+                if not is_execution:
+                    return expires_at is None
+                return temporal.get("superseded_by") in (None, "") and (
+                    expires_at is None or execution_expiry_is_future(expires_at, validity_as_of)
+                )
 
             # crystalium#44 (fence-amend ALLOW, forge-rulings.md D6/D7;
             # spec.amend-01.md Sec B.4, spec.amend-03.md Sec 15 / fence-amend.md
