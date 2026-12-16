@@ -10,6 +10,13 @@ live-solver evidence.
 
 ## [Unreleased]
 
+## [2.5.2] — 2026-12-16
+
+### Changed
+- Recognize Locke (ATLAS), Orran (IDG), Ignis (FORGE) and Nashu (VIGIL)
+  as the same actors under either name for trust checks, witness counts,
+  scoped recall and graph exports. Existing records retain their original attribution.
+
 ## [2.5.1] — 2026-12-08
 
 ### Fixed
