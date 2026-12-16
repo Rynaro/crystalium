@@ -24,6 +24,8 @@ from typing import Any
 
 import structlog
 
+from crystalium.identity import actor
+
 log = structlog.get_logger("crystalium.export.graph_export")
 
 
@@ -313,7 +315,7 @@ class GraphExporter:
         author_to_ids: dict[str, list[str]] = {}
         for row in all_rows:
             prov = row.get("provenance") or {}
-            author = prov.get("author_agent")
+            author = actor(prov.get("author_agent"))
             if author:
                 author_to_ids.setdefault(author, []).append(row["id"])
 
@@ -331,7 +333,7 @@ class GraphExporter:
             # Emit one edge per contributing author that resolves to an in-scope id
             seen_contributors: set[str] = set()
             for author in merged_authors:
-                for contributor_id in author_to_ids.get(author, []):
+                for contributor_id in author_to_ids.get(actor(author) or "", []):
                     if contributor_id == row["id"]:
                         continue  # skip self
                     if contributor_id in seen_contributors:

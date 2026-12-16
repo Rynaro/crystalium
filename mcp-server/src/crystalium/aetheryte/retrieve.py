@@ -30,6 +30,7 @@ import structlog
 from crystalium.enforcement import Enforcement
 from crystalium.aetheryte.redact import Redactor
 from crystalium.fix_span import render_fix_span
+from crystalium.identity import actor_keys, project_keys
 from crystalium.schemas import Budget, RecallResult, SlotBreakdown, CrystalSummary, Scope
 from crystalium.storage.relational import execution_expiry_is_future
 from crystalium.trust import Tier
@@ -1081,13 +1082,13 @@ class Aetheryte:
                     except Exception:
                         return False
                 # Project must match
-                if raw_scope.get("project") != scope.project:
+                if raw_scope.get("project") not in project_keys(scope.project):
                     return False
                 # agent_class_visibility: if caller scope restricts, filter by it
                 if scope.agent_class_visibility is not None:
                     crystal_acv = raw_scope.get("agent_class_visibility")
                     # "all" means visible to all agent classes
-                    if crystal_acv is not None and crystal_acv not in ("all", scope.agent_class_visibility):
+                    if crystal_acv not in (None, "all", *actor_keys(scope.agent_class_visibility)):
                         return False
                 return True
 

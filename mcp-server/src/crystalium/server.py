@@ -190,7 +190,7 @@ def build_tool_manifest(config: Config | None = None) -> list[dict[str, Any]]:
         canonical_project_key(config.data_dir) if config is not None else "<canonical-project-key>"
     )
     scope_example = json.dumps(
-        {"project": canonical_project, "agent_class_visibility": "vigil"},
+        {"project": canonical_project, "agent_class_visibility": "nashu"},
         separators=(",", ":"),
     )
     return [

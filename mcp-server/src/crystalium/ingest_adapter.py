@@ -18,6 +18,7 @@ import base64
 import json
 from typing import Any
 
+from crystalium.identity import ALIASES
 from crystalium.trust import Tier
 
 # kind → target layer. Default is episodic: it is the only layer that accepts the
@@ -44,7 +45,7 @@ _TIER_TO_SOURCE: dict[Tier, str] = {
 # verified agents (T1); the host LLM is T0; anything unknown / tool-origin is T3
 # (most conservative — episodic-quarantine only).
 _ROSTER_EIDOLONS: frozenset[str] = frozenset(
-    {"atlas", "spectra", "apivr", "apivr-delta", "apivr-Δ", "idg", "forge", "vigil",
+    {*ALIASES, *ALIASES.values(), "spectra", "apivr", "apivr-delta", "apivr-Δ",
      "opus", "crystalium"}
 )
 _HOST_EIDOLONS: frozenset[str] = frozenset({"host", "host-llm", "cortex"})

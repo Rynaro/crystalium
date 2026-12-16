@@ -68,6 +68,18 @@ def enforcement_no_window(config_no_window: Config) -> Enforcement:
     return Enforcement(config_no_window)
 
 
+def test_renamed_witness_counts_once(config_no_window, tmp_relational, enforcement_no_window):
+    gate = PromotionGate(config_no_window, tmp_relational, enforcement_no_window)
+    for old, new in (("atlas", "locke"), ("forge", "ignis"), ("vigil", "nashu"), ("idg", "orran")):
+        witnesses = [
+            CrystalRef("old", old, "verified_agent", Tier.T1),
+            CrystalRef("new", new, "verified_agent", Tier.T1),
+        ]
+        assert gate._count_independent_witnesses(witnesses) == 1
+        witnesses.append(CrystalRef("other", "vivi", "verified_agent", Tier.T1))
+        assert gate._count_independent_witnesses(witnesses) == 2
+
+
 @pytest.fixture
 def enforcement_in_window(config_in_window: Config) -> Enforcement:
     return Enforcement(config_in_window)

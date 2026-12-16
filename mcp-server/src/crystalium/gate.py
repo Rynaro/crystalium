@@ -26,6 +26,7 @@ import structlog
 
 from crystalium.config import Config
 from crystalium.enforcement import Enforcement, PromotionGated, TierViolation
+from crystalium.identity import actor
 from crystalium.trust import Tier
 
 log = structlog.get_logger("crystalium.gate")
@@ -346,7 +347,7 @@ class PromotionGate:
         """
         seen: set[tuple[str | None, str]] = set()
         for w in witnesses:
-            key = (w.author_agent, w.source)
+            key = (actor(w.author_agent), w.source)
             seen.add(key)
         return len(seen)
 
