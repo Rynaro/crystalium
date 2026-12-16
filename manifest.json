@@ -3,7 +3,7 @@
   "schema_version": "3.0",
   "eiis_version": "3.0.0",
   "name": "crystalium",
-  "version": "2.5.1",
+  "version": "2.5.2",
   "methodology": "CRYSTALIUM",
   "entrypoints": {
     "persona": "PERSONA.md",
