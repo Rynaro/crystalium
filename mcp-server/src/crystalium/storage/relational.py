@@ -29,6 +29,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from crystalium.identity import actor_keys, project_keys
+
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -415,17 +417,17 @@ class RelationalStore:
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM crystals WHERE id=? AND status='active' "
-                "AND json_extract(scope, '$.project')=? "
+                "AND json_extract(scope, '$.project') IN (?, ?) "
                 "AND json_extract(temporal, '$.superseded_by') IS NULL "
                 "AND (json_extract(temporal, '$.t_valid_to') IS NULL "
                 "OR json_extract(temporal, '$.t_valid_to') > ?)",
-                (crystal_id, scope.get("project"), _now_iso()),
+                (crystal_id, *project_keys(scope.get("project")), _now_iso()),
             ).fetchone()
         if row is None:
             return None
         result = self._row_to_dict(row)
         audience = (result.get("scope") or {}).get("agent_class_visibility")
-        if audience not in (None, "all", scope.get("agent_class_visibility")):
+        if audience not in (None, "all", *actor_keys(scope.get("agent_class_visibility"))):
             return None
         return result
 
@@ -683,12 +685,12 @@ class RelationalStore:
             prov = _from_json(row["provenance"]) if row["provenance"] else {}
             authors = set(prov.get("merged_authors") or [])
             sources = set(prov.get("merged_sources") or [])
-            if prov.get("author_agent"):
-                authors.add(prov["author_agent"])
+            # Keep existing author spellings. A rename is not a second contributor.
+            for name in (prov.get("author_agent"), provenance.get("author_agent")):
+                if name and authors.isdisjoint(actor_keys(name)):
+                    authors.add(name)
             if prov.get("source"):
                 sources.add(prov["source"])
-            if provenance.get("author_agent"):
-                authors.add(provenance["author_agent"])
             if provenance.get("source"):
                 sources.add(provenance["source"])
             prov["merged_authors"] = sorted(authors)
@@ -710,9 +712,9 @@ class RelationalStore:
             with self._connect() as conn:
                 rows = conn.execute(
                     "SELECT id FROM crystals "
-                    "WHERE json_extract(scope, '$.project') = ? AND status='active' AND id != ? "
+                    "WHERE json_extract(scope, '$.project') IN (?, ?) AND status='active' AND id != ? "
                     "ORDER BY created_at DESC, id ASC LIMIT ?",
-                    (project, exclude_id, limit),
+                    (*project_keys(project), exclude_id, limit),
                 ).fetchall()
             return [r[0] for r in rows]
         except Exception:
@@ -946,8 +948,8 @@ class RelationalStore:
         until len(batch) < limit OR the node cap is reached.
         """
         limit = min(max(0, limit), MAX_EXPORT_NODES)
-        params: list[Any] = [project]
-        conditions = ["json_extract(scope, '$.project') = ?"]
+        params: list[Any] = list(project_keys(project))
+        conditions = ["json_extract(scope, '$.project') IN (?, ?)"]
 
         # §5.3 default filter: status=active unless include_deprecated
         if include_deprecated:
@@ -968,9 +970,9 @@ class RelationalStore:
                 "(json_extract(scope, '$.agent_class_visibility') IS NULL "
                 "OR json_extract(scope, '$.agent_class_visibility') = '' "
                 "OR json_extract(scope, '$.agent_class_visibility') = 'all' "
-                "OR json_extract(scope, '$.agent_class_visibility') = ?)"
+                "OR json_extract(scope, '$.agent_class_visibility') IN (?, ?))"
             )
-            params.append(agent_class_visibility)
+            params.extend(actor_keys(agent_class_visibility))
 
         # Optional layer filter
         if layers:
@@ -1004,8 +1006,8 @@ class RelationalStore:
         Single bounded SELECT count(*) with the same WHERE as list_for_export —
         cheap, no row hydration. Used for counts.nodes_total_estimate.
         """
-        params: list[Any] = [project]
-        conditions = ["json_extract(scope, '$.project') = ?"]
+        params: list[Any] = list(project_keys(project))
+        conditions = ["json_extract(scope, '$.project') IN (?, ?)"]
 
         if include_deprecated:
             conditions.append("status IN ('active', 'deprecated')")
@@ -1023,9 +1025,9 @@ class RelationalStore:
                 "(json_extract(scope, '$.agent_class_visibility') IS NULL "
                 "OR json_extract(scope, '$.agent_class_visibility') = '' "
                 "OR json_extract(scope, '$.agent_class_visibility') = 'all' "
-                "OR json_extract(scope, '$.agent_class_visibility') = ?)"
+                "OR json_extract(scope, '$.agent_class_visibility') IN (?, ?))"
             )
-            params.append(agent_class_visibility)
+            params.extend(actor_keys(agent_class_visibility))
 
         if layers:
             placeholders = ",".join("?" * len(layers))
@@ -1089,11 +1091,12 @@ class RelationalStore:
         path = _SCOPE_KEY_PATHS.get(key_field)
         if path is None:
             raise ValueError(f"Unsupported scope key field: {key_field!r}")
+        keys = project_keys(key_value) if key_field == "project" else (key_value, key_value)
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT count(*) FROM crystals WHERE layer = ? AND status = 'active' "
-                "AND json_extract(scope, ?) = ? AND id != ?",
-                (layer, path, key_value, exclude_id),
+                "AND json_extract(scope, ?) IN (?, ?) AND id != ?",
+                (layer, path, *keys, exclude_id),
             ).fetchone()
         return int(row[0]) if row else 0
 

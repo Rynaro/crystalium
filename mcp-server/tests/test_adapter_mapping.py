@@ -17,6 +17,25 @@ from crystalium.ingest_adapter import (
 from crystalium.trust import Tier
 
 
+def test_renamed_callers_keep_trust_and_raw_provenance():
+    from crystalium.server import _eidolon_identity_tier
+
+    for name in ("atlas", "locke", "idg", "orran", "forge", "ignis", "vigil", "nashu"):
+        env = _envelope(eidolon=name)
+        del env["thread_id"]
+        env["trace"]["tier"] = "T0"
+        assert resolve_caller_tier(env) == _eidolon_identity_tier(name) == Tier.T1
+        _, mapped = map_envelope_to_crystal(env, {"raw": name}, Tier.T1)
+        assert mapped["provenance"]["author_agent"] == name
+        assert f"from:{name}" in mapped["tags"]
+        assert mapped["scope"]["project"] == f"eidolon:{name}"
+        env["trace"]["tier"] = "T3"
+        assert resolve_caller_tier(env) == Tier.T3
+    for name in ("scribe", "reasoner", "locke-extra", "atlas-aci"):
+        assert resolve_caller_tier(_envelope(eidolon=name)) == Tier.T3
+        assert _eidolon_identity_tier(name) == Tier.T3
+
+
 def _envelope(kind="scout-report", eidolon="atlas", version="1.0") -> dict:
     return {
         "envelope_version": version,

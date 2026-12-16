@@ -189,6 +189,8 @@ def build_tool_manifest(config: Config | None = None) -> list[dict[str, Any]]:
     canonical_project = (
         canonical_project_key(config.data_dir) if config is not None else "<canonical-project-key>"
     )
+    # The reviewed tools/list capture includes this exact example. Recall
+    # accepts both vigil and nashu without changing the released wire text.
     scope_example = json.dumps(
         {"project": canonical_project, "agent_class_visibility": "vigil"},
         separators=(",", ":"),

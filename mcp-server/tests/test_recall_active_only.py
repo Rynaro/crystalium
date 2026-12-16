@@ -46,6 +46,30 @@ def _ids(aetheryte) -> list[str]:
     return [r.id for r in res.records]
 
 
+def test_identity_scope_crosses_aliases_only(tmp_path: Path, sample_crystal) -> None:
+    _, recall, *_, store = _build(tmp_path, active_only=True)
+    for stored, requested in (("atlas", "locke"), ("nashu", "vigil")):
+        query = f"quartz {stored}"
+        row = sample_crystal(summary=query)
+        row["scope"] = {"project": f"eidolon:{stored}", "agent_class_visibility": stored}
+        row["provenance"]["author_agent"] = stored
+        store.insert_crystal(row)
+        scope = {"project": f"eidolon:{requested}", "agent_class_visibility": requested}
+        ids = [r.id for r in recall.recall(Scope(**scope), query, 10, None, Tier.T1).records]
+        assert ids == [row["id"]]
+        assert store.count_for_export(**scope) == len(store.list_for_export(**scope)) == 1
+        assert store.get_active_scoped_crystal(row["id"], scope)["scope"] == row["scope"]
+        assert store.merge_provenance(row["id"], {"author_agent": requested})
+        prov = store.get_crystal(row["id"])["provenance"]
+        assert prov["author_agent"] == stored
+        assert prov["merged_authors"] == [stored]
+        for mismatch in ({"project": stored}, {"agent_class_visibility": "other"}):
+            denied = {**scope, **mismatch}
+            assert store.get_active_scoped_crystal(row["id"], denied) is None
+            assert store.count_for_export(**denied) == 0
+            assert not recall.recall(Scope(**denied), query, 10, None, Tier.T1).records
+
+
 def test_off_returns_deprecated(tmp_path: Path) -> None:
     (_e, aetheryte, episodic, _s, _p, _x, _g, _sc, relational) = _build(tmp_path, active_only=False)
     keep = _commit(episodic, "alpha bravo charlie token good")

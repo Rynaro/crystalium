@@ -71,7 +71,7 @@ def _env_bool_optional(key: str) -> bool | None:
 # so they are documented here for discoverability alongside the other
 # CRYSTALIUM_* vars but are NOT surfaced as Config fields.
 #
-#   CRYSTALIUM_CALLER_EIDOLON  — Eidolon name (e.g. "atlas", "spectra").
+#   CRYSTALIUM_CALLER_EIDOLON  — Eidolon name (e.g. "locke", "spectra").
 #       Mapped through the roster sets in ingest_adapter to T0/T1/T3.
 #       Absent → identity contributes no constraint (env-tier drives result).
 #
